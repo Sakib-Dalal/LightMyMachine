@@ -508,13 +508,17 @@ pub fn kill_process(pid: u32) -> Result<()> {
     if pid == std::process::id() {
         anyhow::bail!("refusing to stop this tool");
     }
+    // `kill -0` still says yes to a zombie, and a zombie holds no memory.
     let alive = || {
-        Command::new("kill")
-            .args(["-0", &pid.to_string()])
-            .stderr(std::process::Stdio::null())
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
+        let out = Command::new("ps").args(["-o", "state=", "-p", &pid.to_string()]).output();
+        match out {
+            Ok(o) => {
+                let s = String::from_utf8_lossy(&o.stdout);
+                let s = s.trim();
+                !s.is_empty() && !s.starts_with('Z')
+            }
+            Err(_) => false,
+        }
     };
     if !alive() {
         anyhow::bail!("pid {} is already gone", pid);
@@ -563,6 +567,20 @@ pub fn days_since(mtime: std::time::SystemTime) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stop_a_live_process() {
+        let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+        let pid = child.id();
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(kill_process(pid).is_ok());
+        assert!(child.try_wait().unwrap().is_some(), "sleep still running");
+    }
+
+    #[test]
+    fn refuse_to_stop_self() {
+        assert!(kill_process(std::process::id()).is_err());
+    }
 
     fn temp_cache(tag: &str, bytes: usize) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("cmm-{}-{}", tag, std::process::id()));
