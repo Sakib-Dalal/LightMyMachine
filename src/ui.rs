@@ -225,9 +225,6 @@ fn draw_sidebar(f: &mut Frame, app: &App, area: Rect) {
 
 
 
-/// WALL-E, in nine columns. He blinks at rest, sweeps while a scan runs and
-/// shoves a compacted cube into himself once a delete lands.
-
 fn draw_list(f: &mut Frame, app: &mut App, area: Rect) {
     let rows = app.rows();
     let cat = crate::CATEGORIES[app.cat];

@@ -30,7 +30,7 @@ fn paint_enabled() -> bool {
     if std::env::var("NO_COLOR").is_ok() {
         return false;
     }
-    // Pipes and files get plain text; a terminal gets the robot.
+    // Pipes and files get plain text; a terminal gets colour.
     unsafe { libc_is_tty() }
 }
 
@@ -135,7 +135,7 @@ pub fn scan_items(quiet: bool) -> Vec<Item> {
             }
             Err(_) => {
                 let line = format!(
-                    "  {} {} walle is sweeping the disk  {:.1}s",
+                    "  {} {} reading the disk  {:.1}s",
                     c(true, GOLD, frames[i % frames.len()]),
                     c(true, SAND, "▸"),
                     start.elapsed().as_secs_f64()
