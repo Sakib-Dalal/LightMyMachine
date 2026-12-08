@@ -161,8 +161,18 @@ fn main() -> std::io::Result<()> {
             cli::help();
             return Ok(());
         }
-        // Anything else opens the full screen interface, including a bare `lmm`.
-        _ => {}
+        "" => {}
+        other => {
+            eprintln!("unknown command: {other}");
+            eprintln!("try: lmm, lmm scan, lmm clean, lmm mem, lmm help");
+            std::process::exit(2);
+        }
+    }
+    // The interface draws to a terminal. A pipe or a cron run gets the report.
+    use std::io::IsTerminal;
+    if !std::io::stdout().is_terminal() {
+        eprintln!("no terminal here. run `lmm scan` for a report or `lmm help` for commands.");
+        std::process::exit(1);
     }
     let mut terminal = ratatui::init();
     let result = run(&mut terminal);
