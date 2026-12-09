@@ -19,7 +19,13 @@ $asset = $release.assets | Where-Object { $_.name -eq "$bin-$target.zip" } | Sel
 
 if ($asset) {
     Invoke-WebRequest $asset.browser_download_url -OutFile $zip
-    Expand-Archive -Force $zip $dest
+    $unpack = Join-Path $env:TEMP "lmm-unpack"
+    if (Test-Path $unpack) { Remove-Item -Recurse -Force $unpack }
+    Expand-Archive -Force $zip $unpack
+    # The zip keeps the target name as its top folder.
+    $exe = Get-ChildItem -Path $unpack -Recurse -Filter "$bin.exe" | Select-Object -First 1
+    if (-not $exe) { throw "archive had no $bin.exe inside" }
+    Copy-Item $exe.FullName (Join-Path $dest "$bin.exe") -Force
     Write-Host "  installed the prebuilt binary"
 } else {
     if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {

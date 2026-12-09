@@ -42,9 +42,12 @@ if [ -n "$cpu" ] && command -v curl >/dev/null 2>&1; then
 fi
 
 if [ -n "$URL" ] && curl -fsSL "$URL" -o "$TMP/pkg.tar.gz" 2>/dev/null; then
-    tar -xzf "$TMP/pkg.tar.gz" -C "$TMP"
-    [ -f "$TMP/$BIN" ] || die "archive had no $BIN inside"
-    install -m 755 "$TMP/$BIN" "$DEST/$BIN"
+    mkdir -p "$TMP/unpacked"
+    tar -xzf "$TMP/pkg.tar.gz" -C "$TMP/unpacked"
+    # Archives keep the target name as their top folder, so look one level down.
+    found=$(find "$TMP/unpacked" -type f -name "$BIN" -perm -u+x 2>/dev/null | head -1)
+    [ -n "$found" ] || die "archive had no $BIN inside"
+    install -m 755 "$found" "$DEST/$BIN"
     say "installed the prebuilt binary"
 else
     # Any architecture, as long as rust is around: the crate builds natively.
