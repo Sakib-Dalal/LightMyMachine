@@ -17,8 +17,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Both mac slices build on an Apple silicon runner; the intel one
+          # cross-compiles, because GitHub retired its intel macOS images.
           - { os: macos-14,      target: aarch64-apple-darwin }
-          - { os: macos-13,      target: x86_64-apple-darwin }
+          - { os: macos-14,      target: x86_64-apple-darwin }
           - { os: ubuntu-22.04,  target: x86_64-unknown-linux-gnu }
           - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
           - { os: ubuntu-22.04,  target: x86_64-unknown-linux-musl }
