@@ -1,13 +1,13 @@
 [package]
-name = "lightmymac"
-version = "0.3.0"
+name = "lightmymachine"
+version = "0.4.0"
 edition = "2021"
 rust-version = "1.74"
-description = "Light My Mac: scanner and cleaner for developer disk clusters on macOS"
+description = "LightMyMachine: free cross-platform cleaner for developer disk, ram and gpu space"
 readme = "README.md"
 
 [[bin]]
-name = "lightmymac"
+name = "lightmymachine"
 path = "src/main.rs"
 
 [dependencies]

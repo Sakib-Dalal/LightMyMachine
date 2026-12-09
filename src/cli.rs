@@ -80,7 +80,11 @@ pub fn banner() {
     println!(
         "  {}   {}",
         c(paint, CLAY, "       "),
-        c(paint, SAND, "developer disk cleaner  ·  lmm")
+        c(
+            paint,
+            SAND,
+            "free cleaner for people who build  ·  macos, linux, windows  ·  lmm",
+        )
     );
     println!();
 }
@@ -103,12 +107,21 @@ pub fn help() {
     println!("    --yes               skip the one confirmation prompt");
     println!("    --no-color          plain output for logs and pipes");
     println!();
+    println!("  sections");
+    println!("    storage   build caches, toolchains, apps and tools, large files, duplicates");
+    println!("    memory    ram hogs, gpu and vram, speed up (startup items, cpu hogs)");
+    println!();
     println!("  keys inside the interface: press ? for the card, q to leave");
+    println!("  a free and open source answer to paid mac cleaners. mit licence, no account.");
     println!();
 }
 
 pub fn version() {
-    println!("lightmymac {} ({})", env!("CARGO_PKG_VERSION"), std::env::consts::ARCH);
+    println!(
+        "lightmymachine {} ({})",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::ARCH
+    );
     println!("short name: lmm");
 }
 
@@ -197,7 +210,15 @@ pub fn print_groups(items: &[Item], all: bool) {
                 c(paint, CLAY, "▾"),
                 c(paint, GOLD, mgr.label()),
                 c(paint, SAND, &format!("{}", engine::fmt_bytes(msize))),
-                c(paint, CLAY, &format!("· {} {}", rows.len(), if rows.len() == 1 { "row" } else { "rows" }))
+                c(
+                    paint,
+                    CLAY,
+                    &format!(
+                        "· {} {}",
+                        rows.len(),
+                        if rows.len() == 1 { "row" } else { "rows" }
+                    )
+                )
             );
             let limit = if all { rows.len() } else { 6 };
             for i in rows.iter().take(limit) {
@@ -210,7 +231,10 @@ pub fn print_groups(items: &[Item], all: bool) {
                 );
             }
             if rows.len() > limit {
-                println!("      {}", c(paint, CLAY, &format!("… {} more", rows.len() - limit)));
+                println!(
+                    "      {}",
+                    c(paint, CLAY, &format!("… {} more", rows.len() - limit))
+                );
             }
         }
         println!();
@@ -241,7 +265,7 @@ pub fn scan(args: &[String]) -> i32 {
             .collect();
         let total: u64 = items.iter().map(|i| i.size).sum();
         let doc = serde_json::json!({
-            "tool": "lightmymac",
+            "tool": "lightmymachine",
             "version": env!("CARGO_PKG_VERSION"),
             "reclaimable": total,
             "count": rows.len(),
@@ -256,7 +280,11 @@ pub fn scan(args: &[String]) -> i32 {
     println!(
         "  {} {}",
         c(paint, CLAY, "next:"),
-        c(paint, SAND, "lmm clean --safe   or   lmm   for the full interface")
+        c(
+            paint,
+            SAND,
+            "lmm clean --safe   or   lmm   for the full interface"
+        )
     );
     println!();
     0
@@ -273,7 +301,13 @@ pub fn clean(args: &[String]) -> i32 {
     // A cache the tool itself owns can always go; user files need --safe lifted by hand.
     let mut picks: Vec<Item> = items
         .iter()
-        .filter(|i| if safe { i.risk == Risk::Low } else { i.kind == engine::DeleteKind::Rm || i.kind == engine::DeleteKind::Pm })
+        .filter(|i| {
+            if safe {
+                i.risk == Risk::Low
+            } else {
+                i.kind == engine::DeleteKind::Rm || i.kind == engine::DeleteKind::Pm
+            }
+        })
         .cloned()
         .collect();
     picks.sort_by(|a, b| b.size.cmp(&a.size));
@@ -291,11 +325,16 @@ pub fn clean(args: &[String]) -> i32 {
     let refs: Vec<&Item> = picks.iter().collect();
     for (mgr, rows) in crate::by_manager(&refs) {
         let s: u64 = rows.iter().map(|i| i.size).sum();
-        let pms = rows.iter().filter(|i| i.kind == engine::DeleteKind::Pm).count();
+        let pms = rows
+            .iter()
+            .filter(|i| i.kind == engine::DeleteKind::Pm)
+            .count();
         let cmd = if pms == 0 {
             "rm".to_string()
         } else if pms == rows.len() {
-            rows.iter().find_map(|i| i.cmd.clone()).unwrap_or_else(|| "pm".into())
+            rows.iter()
+                .find_map(|i| i.cmd.clone())
+                .unwrap_or_else(|| "pm".into())
         } else {
             format!("{} pm clean · {} rm", pms, rows.len() - pms)
         };
@@ -330,7 +369,10 @@ pub fn clean(args: &[String]) -> i32 {
     let handle = std::thread::spawn(move || {
         let mut i = 0usize;
         while !spin.load(Ordering::Relaxed) {
-            print!("\r  {} compacting…", c(true, GOLD, frames[i % frames.len()]));
+            print!(
+                "\r  {} compacting…",
+                c(true, GOLD, frames[i % frames.len()])
+            );
             let _ = std::io::stdout().flush();
             i += 1;
             std::thread::sleep(Duration::from_millis(90));
@@ -356,7 +398,11 @@ pub fn clean(args: &[String]) -> i32 {
         "  {} freed {}, {} failed",
         b(paint, GOLD, "done:"),
         b(paint, CREAM, &engine::fmt_bytes(freed)),
-        c(paint, if failed > 0 { FLAME } else { SAND }, &failed.to_string())
+        c(
+            paint,
+            if failed > 0 { FLAME } else { SAND },
+            &failed.to_string()
+        )
     );
     0
 }
@@ -390,7 +436,14 @@ pub fn mem(args: &[String]) -> i32 {
         );
     }
     if items.len() > limit {
-        println!("   {}", c(paint, CLAY, &format!("… {} more, use --all", items.len() - limit)));
+        println!(
+            "   {}",
+            c(
+                paint,
+                CLAY,
+                &format!("… {} more, use --all", items.len() - limit)
+            )
+        );
     }
 
     let idle: Vec<&Item> = items
@@ -409,7 +462,10 @@ pub fn mem(args: &[String]) -> i32 {
         b(paint, GOLD, &engine::fmt_bytes(hold))
     );
     if !clean {
-        println!("  run {} to stop them", c(paint, CYAN, "lmm mem --clean --yes"));
+        println!(
+            "  run {} to stop them",
+            c(paint, CYAN, "lmm mem --clean --yes")
+        );
         return 0;
     }
     if !yes {

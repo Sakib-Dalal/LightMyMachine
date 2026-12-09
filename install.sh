@@ -1,46 +1,55 @@
 #!/bin/sh
-# Light My Mac installer.
-#   curl -fsSL https://raw.githubusercontent.com/Sakib-Dalal/LightMyMac/main/install.sh | sh
-# Installs lmm into ~/.local/bin. No sudo, no Homebrew, no daemon.
+# LightMyMachine installer for macOS and Linux.
+#   curl -fsSL https://raw.githubusercontent.com/Sakib-Dalal/LightMyMachine/main/install.sh | sh
+# Windows: run install.ps1 instead. No sudo, no daemon, no telemetry.
 set -eu
 
-REPO="Sakib-Dalal/LightMyMac"
-BIN="lightmymac"
+REPO="Sakib-Dalal/LightMyMachine"
+BIN="lightmymachine"
 DEST="${LMM_PREFIX:-$HOME/.local/bin}"
 
 say() { printf '  %s\n' "$1"; }
 die() { printf 'error: %s\n' "$1" >&2; exit 1; }
 
-[ "$(uname -s)" = "Darwin" ] || die "Light My Mac is macOS only"
+os=$(uname -s)
+arch=$(uname -m)
 
-case "$(uname -m)" in
-    arm64) ARCH="aarch64" ;;
-    x86_64) ARCH="x86_64" ;;
-    *) die "unsupported cpu: $(uname -m)" ;;
+case "$os" in
+    Darwin) plat="apple-darwin" ;;
+    Linux)  plat="unknown-linux-gnu" ;;
+    *) die "this script covers macOS and Linux. on Windows use install.ps1" ;;
+esac
+
+case "$arch" in
+    arm64|aarch64) cpu="aarch64" ;;
+    x86_64|amd64)  cpu="x86_64" ;;
+    armv7l|armhf)  cpu="armv7" ;;
+    *) cpu="" ;;
 esac
 
 mkdir -p "$DEST"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-say "light my mac · $ARCH · installing to $DEST"
+say "lightmymachine · ${os} ${arch} · installing to ${DEST}"
 
-# 1. Prefer a release binary: no toolchain needed.
 URL=""
-if command -v curl >/dev/null 2>&1; then
+if [ -n "$cpu" ] && command -v curl >/dev/null 2>&1; then
+    target="${cpu}-${plat}"
     LATEST="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null \
         | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)" || LATEST=""
-    [ -n "${LATEST:-}" ] && URL="https://github.com/$REPO/releases/download/$LATEST/$BIN-$ARCH-apple-darwin.tar.gz"
+    [ -n "${LATEST:-}" ] && URL="https://github.com/$REPO/releases/download/$LATEST/$BIN-$target.tar.gz"
 fi
 
 if [ -n "$URL" ] && curl -fsSL "$URL" -o "$TMP/pkg.tar.gz" 2>/dev/null; then
     tar -xzf "$TMP/pkg.tar.gz" -C "$TMP"
+    [ -f "$TMP/$BIN" ] || die "archive had no $BIN inside"
     install -m 755 "$TMP/$BIN" "$DEST/$BIN"
-    say "installed from release"
+    say "installed the prebuilt binary"
 else
-    # 2. No release for this cpu: build from source.
-    command -v cargo >/dev/null 2>&1 || die "no release binary and no cargo. Install Rust first: https://rustup.rs"
-    say "no release asset, building from source (about a minute)"
+    # Any architecture, as long as rust is around: the crate builds natively.
+    command -v cargo >/dev/null 2>&1 || die "no release for $arch and no cargo. install rust: https://rustup.rs"
+    say "no prebuilt binary for ${arch}, building from source (about a minute)"
     command -v git >/dev/null 2>&1 || die "git is required to build from source"
     git clone --depth 1 "https://github.com/$REPO.git" "$TMP/src" >/dev/null 2>&1 || die "clone failed"
     ( cd "$TMP/src" && cargo build --release --quiet ) || die "build failed"
@@ -48,6 +57,7 @@ else
     say "built from source"
 fi
 
+# lmm stays as the short name so old habits and scripts keep working.
 ln -sf "$BIN" "$DEST/lmm" 2>/dev/null || true
 
 case ":$PATH:" in
@@ -55,4 +65,4 @@ case ":$PATH:" in
     *) say "add this to your shell profile: export PATH=\"$DEST:\$PATH\"" ;;
 esac
 
-say "done. try: lmm scan"
+say "done. try: lmm"

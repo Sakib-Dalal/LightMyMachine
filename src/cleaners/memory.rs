@@ -6,70 +6,68 @@ const FLOOR_KB: u64 = 150 * 1024;
 
 /// Model servers and dev runtimes. Named here so one key can stop the lot
 /// without touching a browser or a login session.
-const RUNNERS: [&str; 12] = [
+const RUNNERS: [&str; 14] = [
     "ollama",
     "llama-server",
     "llama.cpp",
     "llamafile",
     "lmstudio",
-    "LM Studio",
+    "lm studio",
     "mlx_lm",
+    "mlx-lm",
     "vllm",
-    "python",
-    "ComfyUI",
+    "text-generation",
+    "comfyui",
     "comfy",
-    "node",
+    "stable-diffusion",
+    "strata",
 ];
 
 /// Never offered for stopping: the OS needs these, and so does this session.
-const PROTECTED: [&str; 18] = [
+const PROTECTED: [&str; 20] = [
     "kernel_task",
     "launchd",
+    "systemd",
     "WindowServer",
     "loginwindow",
     "Finder",
+    "explorer.exe",
     "Dock",
     "SystemUIServer",
     "mds",
     "mds_stores",
     "coreaudiod",
     "hermes",
+    "lightmymachine",
     "lightmymac",
     "terminal",
     "iterm",
     "warp",
     "sublime",
     "code helper",
-    "zed",
 ];
 
 pub fn scan() -> Vec<Item> {
     let mut idx = 0usize;
     let mut out = Vec::new();
-    let Some(text) = crate::engine::run_cmd(
-        "ps",
-        &["-axo", "pid=,rss=,pcpu=,comm="],
-        std::time::Duration::from_secs(4),
-    ) else {
-        return out;
-    };
     let me = std::process::id();
-    for line in text.lines() {
-        let mut parts = line.split_whitespace();
-        let (Some(pid), Some(rss), Some(cpu)) = (parts.next(), parts.next(), parts.next()) else {
-            continue;
-        };
-        let (Ok(pid), Ok(rss)) = (pid.parse::<u32>(), rss.parse::<u64>()) else {
-            continue;
-        };
-        if pid == me || rss < FLOOR_KB {
+    for p in crate::platform::procs() {
+        if p.pid == me || p.rss_kb < FLOOR_KB {
             continue;
         }
-        let cmd = parts.collect::<Vec<_>>().join(" ");
-        let base = cmd.rsplit('/').next().unwrap_or(&cmd).to_string();
-        let bytes = rss * 1024;
+        let base = p.leaf();
+        let low = base.to_lowercase();
+        if PROTECTED.iter().any(|x| low.contains(x)) {
+            continue;
+        }
+        let bytes = p.rss_kb * 1024;
         let (manager, risk) = owner(&base);
-        let note = format!("pid {} | cpu {}% | {}", pid, cpu, if risk == Risk::High { "system" } else { "stoppable" });
+        let tag = if is_runner(&low) {
+            "llm runtime"
+        } else {
+            "app"
+        };
+        let note = format!("pid {} · cpu {:.0}% · {}", p.pid, p.cpu, tag);
         let mut it = item(
             Category::Memory,
             &mut idx,
@@ -81,7 +79,7 @@ pub fn scan() -> Vec<Item> {
             note,
         );
         it = pm(it, manager, None);
-        it.pid = Some(pid);
+        it.pid = Some(p.pid);
         out.push(it);
     }
     out.sort_by(|a, b| b.size.cmp(&a.size));
@@ -90,7 +88,7 @@ pub fn scan() -> Vec<Item> {
 
 fn owner(base: &str) -> (Manager, Risk) {
     let low = base.to_lowercase();
-    if PROTECTED.iter().any(|p| low.contains(&p.to_lowercase())) {
+    if PROTECTED.iter().any(|p| low.contains(p)) {
         return (Manager::System, Risk::High);
     }
     let m = if low.contains("ollama") {
@@ -103,8 +101,10 @@ fn owner(base: &str) -> (Manager, Risk) {
         Manager::Mlx
     } else if low.contains("vllm") {
         Manager::Vllm
-    } else if low.contains("comfy") {
+    } else if low.contains("comfy") || low.contains("stable-diffusion") {
         Manager::Comfy
+    } else if low.contains("strata") {
+        Manager::Strata
     } else if low.contains("docker") || low.contains("qemu") || low.contains("colima") {
         Manager::Docker
     } else if low.contains("node") || low.contains("bun") || low.contains("deno") {
@@ -115,8 +115,7 @@ fn owner(base: &str) -> (Manager, Risk) {
         Manager::Other
     };
     // Runners restart on demand; killing one costs a reload, not data.
-    // Editors, browsers and the terminal are never picked automatically.
-    let risk = if is_runner(&low) && !PROTECTED.iter().any(|p| low.contains(p)) {
+    let risk = if is_runner(&low) {
         Risk::Low
     } else {
         Risk::Medium
@@ -126,7 +125,7 @@ fn owner(base: &str) -> (Manager, Risk) {
 
 pub fn is_runner(name: &str) -> bool {
     let low = name.to_lowercase();
-    RUNNERS.iter().any(|r| low.contains(&r.to_lowercase()))
+    RUNNERS.iter().any(|r| low.contains(r))
 }
 
 /// Newest process start times are irrelevant here; the memory figure is the

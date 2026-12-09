@@ -15,10 +15,38 @@ pub enum Category {
     System,
     Files,
     Duplicates,
+    Versions,
+    Apps,
+    Memory,
+    Gpu,
+    Speed,
+}
+
+/// TUI splits sections into two panes of thinking: things on disk, and things
+/// in flight. Mixing them made the sidebar read like one long list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Zone {
+    Storage,
     Memory,
 }
 
+impl Zone {
+    pub fn label(self) -> &'static str {
+        match self {
+            Zone::Storage => "storage",
+            Zone::Memory => "memory",
+        }
+    }
+}
+
 impl Category {
+    pub fn zone(self) -> Zone {
+        match self {
+            Category::Memory | Category::Gpu | Category::Speed => Zone::Memory,
+            _ => Zone::Storage,
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Category::Build => "Build Caches",
@@ -29,7 +57,11 @@ impl Category {
             Category::System => "System",
             Category::Files => "Large Files",
             Category::Duplicates => "Duplicates",
+            Category::Versions => "Versions",
+            Category::Apps => "Apps & Tools",
             Category::Memory => "Memory",
+            Category::Gpu => "GPU & VRAM",
+            Category::Speed => "Speed Up",
         }
     }
 
@@ -44,7 +76,11 @@ impl Category {
             Category::System => "System",
             Category::Files => "Files",
             Category::Duplicates => "Dups",
+            Category::Versions => "Vers",
+            Category::Apps => "Apps",
             Category::Memory => "RAM",
+            Category::Gpu => "GPU",
+            Category::Speed => "Fast",
         }
     }
 
@@ -60,7 +96,11 @@ impl Category {
             Category::System => "⚙",
             Category::Files => "▤",
             Category::Duplicates => "⧉",
+            Category::Versions => "≡",
+            Category::Apps => "▦",
             Category::Memory => "◈",
+            Category::Gpu => "◭",
+            Category::Speed => "⚡",
         }
     }
 
@@ -75,7 +115,11 @@ impl Category {
             Category::System => "logs, trash, snapshots",
             Category::Files => "biggest files on disk",
             Category::Duplicates => "same content, twice",
+            Category::Versions => "old toolchain copies",
+            Category::Apps => "apps, cli tools, packages",
             Category::Memory => "ram hogs, loaded models",
+            Category::Gpu => "vram, gpu load, purge",
+            Category::Speed => "startup items, cpu hogs",
         }
     }
 
@@ -89,7 +133,11 @@ impl Category {
             Category::System => Manager::System,
             Category::Files => Manager::Files,
             Category::Duplicates => Manager::Files,
+            Category::Versions => Manager::Other,
+            Category::Apps => Manager::App,
             Category::Memory => Manager::Other,
+            Category::Gpu => Manager::Gpu,
+            Category::Speed => Manager::Cpu,
         }
     }
 }
@@ -135,9 +183,36 @@ pub enum Manager {
     Files,
     Other,
     Venv,
+    App,
+    Launchd,
+    Systemd,
+    Cpu,
+    Gpu,
+    Strata,
+    Apt,
+    Dnf,
+    Pacman,
+    Winget,
+    Scoop,
+    Choco,
 }
 
 impl Manager {
+    /// Local inference engines. Stopping one is the quickest way to get ram
+    /// back, so Memory picks them all with a single key.
+    pub fn is_llm_runtime(self) -> bool {
+        matches!(
+            self,
+            Manager::Ollama
+                | Manager::LmStudio
+                | Manager::LlamaCpp
+                | Manager::Mlx
+                | Manager::Vllm
+                | Manager::Comfy
+                | Manager::Strata
+        )
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Manager::Brew => "brew",
@@ -173,10 +248,22 @@ impl Manager {
             Manager::Android => "android",
             Manager::JetBrains => "jetbrains",
             Manager::Vscode => "vscode",
-            Manager::System => "macos",
+            Manager::System => "system",
             Manager::Files => "disk",
             Manager::Other => "misc",
             Manager::Venv => "venv",
+            Manager::App => "app",
+            Manager::Launchd => "startup",
+            Manager::Systemd => "systemd",
+            Manager::Cpu => "cpu",
+            Manager::Gpu => "gpu",
+            Manager::Strata => "strata",
+            Manager::Apt => "apt",
+            Manager::Dnf => "dnf",
+            Manager::Pacman => "pacman",
+            Manager::Winget => "winget",
+            Manager::Scoop => "scoop",
+            Manager::Choco => "choco",
         }
     }
 
@@ -198,6 +285,14 @@ impl Manager {
             Manager::Rustup | Manager::Sdkman | Manager::Asdf | Manager::Nix => 3,
             Manager::System | Manager::Files | Manager::Other => 11,
             Manager::Venv => 6,
+            Manager::App => 12,
+            Manager::Launchd => 13,
+            Manager::Systemd => 13,
+            Manager::Cpu => 14,
+            Manager::Gpu => 15,
+            Manager::Strata => 8,
+            Manager::Apt | Manager::Dnf | Manager::Pacman => 5,
+            Manager::Winget | Manager::Scoop | Manager::Choco => 5,
         }
     }
 }
@@ -217,6 +312,10 @@ pub enum DeleteKind {
     Kill,
     /// Manager-native purge: run the tool's own clean command, rm only if it fails.
     Pm,
+    /// A live reading, not a file. Deleting it is refused on purpose.
+    Info,
+    /// Ask the kernel for its wired and purgeable memory back.
+    Purge,
 }
 
 impl DeleteKind {
@@ -229,8 +328,10 @@ impl DeleteKind {
             DeleteKind::AdminRm => "admin rm",
             DeleteKind::AdminSnap => "snapshot",
             DeleteKind::Pkg => "uninstall",
-            DeleteKind::Kill => "kill",
+            DeleteKind::Kill => "stop",
             DeleteKind::Pm => "pm clean",
+            DeleteKind::Info => "read only",
+            DeleteKind::Purge => "purge",
         }
     }
 }
@@ -260,19 +361,7 @@ pub struct Item {
 }
 
 pub fn home() -> PathBuf {
-    if let Ok(h) = std::env::var("HOME") {
-        if !h.is_empty() {
-            return PathBuf::from(h);
-        }
-    }
-    // launchd and cron can start us without HOME; fall back to the account dir.
-    if let Ok(user) = std::env::var("USER") {
-        let p = PathBuf::from("/Users").join(user);
-        if p.is_dir() {
-            return p;
-        }
-    }
-    PathBuf::from("/tmp")
+    crate::platform::home()
 }
 
 /// `du` walks with fts and skips the per-entry stat that walkdir pays for, which
@@ -281,9 +370,19 @@ pub fn dir_size(path: &Path) -> u64 {
     if !path.exists() {
         return 0;
     }
-    if let Ok(out) = std::process::Command::new("du").arg("-sk").arg(path).output() {
+    // `du` is the fast path on unix; Windows walks the tree.
+    #[cfg(unix)]
+    if let Ok(out) = std::process::Command::new("du")
+        .arg("-sk")
+        .arg(path)
+        .output()
+    {
         if let Some(line) = String::from_utf8_lossy(&out.stdout).lines().next() {
-            if let Some(kb) = line.split_whitespace().next().and_then(|v| v.parse::<u64>().ok()) {
+            if let Some(kb) = line
+                .split_whitespace()
+                .next()
+                .and_then(|v| v.parse::<u64>().ok())
+            {
                 return kb * 1024;
             }
         }
@@ -332,23 +431,27 @@ fn sh_quote_s(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
+#[allow(dead_code)]
 fn sh_quote(p: &Path) -> String {
     sh_quote_s(&p.to_string_lossy())
 }
 
-/// Run a shell command as root through the standard macOS auth dialog.
+/// Run a shell command as root through whatever elevation the OS offers.
 fn admin_shell(cmd: &str) -> bool {
-    let script = format!(
-        "do shell script \"{}\" with administrator privileges",
-        cmd.replace('\\', "\\\\").replace('"', "\\\"")
-    );
-    run_cmd_ok("osascript", &["-e", &script])
+    crate::platform::admin_run(cmd)
+}
+
+/// Move a path to the platform's trash so the delete stays undoable.
+pub fn trash_path(p: &Path) -> Result<()> {
+    crate::platform::move_to_trash(p)
 }
 
 /// du -sk as the current user. du exits non-zero when it meets a folder it
 /// cannot read, but still prints a usable total, so parse stdout regardless.
 pub fn du_kb(path: &Path) -> u64 {
-    let out = Command::new("du").args(["-sk", &path.display().to_string()]).output();
+    let out = Command::new("du")
+        .args(["-sk", &path.display().to_string()])
+        .output();
     match out {
         Ok(o) => String::from_utf8_lossy(&o.stdout)
             .split_whitespace()
@@ -357,49 +460,6 @@ pub fn du_kb(path: &Path) -> u64 {
             .map(|k| k * 1024)
             .unwrap_or(0),
         Err(_) => 0,
-    }
-}
-
-fn copy_tree(src: &Path, dst: &Path) -> Result<()> {
-    fs::create_dir_all(dst).with_context(|| format!("create {}", dst.display()))?;
-    for entry in fs::read_dir(src)? {
-        let entry = entry?;
-        let ft = entry.file_type()?;
-        let to = dst.join(entry.file_name());
-        if ft.is_dir() {
-            copy_tree(&entry.path(), &to)?;
-        } else {
-            fs::copy(entry.path(), &to)?;
-        }
-    }
-    Ok(())
-}
-
-/// Move a path into ~/.Trash with collision-safe naming.
-/// Cross-device fallback: copy then remove.
-pub fn trash_path(p: &Path) -> Result<()> {
-    let name = p
-        .file_name()
-        .ok_or_else(|| anyhow::anyhow!("no file name in {}", p.display()))?;
-    let trash = home().join(".Trash");
-    fs::create_dir_all(&trash)?;
-    let mut dest = trash.join(name);
-    if dest.exists() {
-        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
-        let alt = format!("{}-{}", name.to_string_lossy(), stamp);
-        dest = trash.join(alt);
-    }
-    match fs::rename(p, &dest) {
-        Ok(_) => Ok(()),
-        Err(_) => {
-            copy_tree(p, &dest)?;
-            if p.is_dir() {
-                fs::remove_dir_all(p)?;
-            } else {
-                fs::remove_file(p)?;
-            }
-            Ok(())
-        }
     }
 }
 
@@ -422,7 +482,7 @@ pub fn delete_item(item: &Item) -> Result<String> {
         }
         DeleteKind::AdminRm => {
             let p = item.path.as_ref().context("missing path")?;
-            if admin_shell(&format!("rm -rf {}", sh_quote(p))) {
+            if crate::platform::admin_remove(p) {
                 Ok(format!("removed as admin: {}", item.name))
             } else {
                 anyhow::bail!("admin delete cancelled or failed for {}", item.name)
@@ -433,19 +493,35 @@ pub fn delete_item(item: &Item) -> Result<String> {
             if !stamp.starts_with("com.apple.") {
                 anyhow::bail!("snapshot stamp missing from note");
             }
-            if admin_shell(&format!("tmutil deletelocalsnapshots {}", sh_quote_s(stamp))) {
+            if admin_shell(&format!(
+                "tmutil deletelocalsnapshots {}",
+                sh_quote_s(stamp)
+            )) {
                 Ok(format!("deleted snapshot {}", item.name))
             } else {
                 anyhow::bail!("snapshot delete cancelled or failed")
             }
         }
+        DeleteKind::Info => {
+            anyhow::bail!("{} is a live reading, not a file", item.name)
+        }
+        DeleteKind::Purge => match crate::platform::purge() {
+            Some(freed) => Ok(format!("purged memory, {} released", fmt_bytes(freed))),
+            None => anyhow::bail!("this system has no purge, so nothing ran"),
+        },
         DeleteKind::Pkg => {
             // note carries the manager's own uninstall line, e.g. "$ brew uninstall --formula wget"
-            let cmd = item.note.trim_start_matches("$ ").split(" | ").next().unwrap_or("").to_string();
+            let cmd = item
+                .note
+                .trim_start_matches("$ ")
+                .split(" | ")
+                .next()
+                .unwrap_or("")
+                .to_string();
             if cmd.trim().is_empty() {
                 anyhow::bail!("no uninstall command for {}", item.name);
             }
-            if run_cmd_ok("sh", &["-c", &cmd]) {
+            if crate::platform::shell(&cmd) {
                 Ok(format!("ran {}", cmd))
             } else {
                 anyhow::bail!("{} failed for {}", cmd, item.name)
@@ -453,7 +529,11 @@ pub fn delete_item(item: &Item) -> Result<String> {
         }
         DeleteKind::Docker => {
             // note carries the docker command suffix, e.g. "rm <id>" or "rmi <id>"
-            let cmd = item.note.split_once(' ').map(|(_, c)| c).unwrap_or(&item.note);
+            let cmd = item
+                .note
+                .split_once(' ')
+                .map(|(_, c)| c)
+                .unwrap_or(&item.note);
             let mut parts = cmd.split_whitespace();
             let sub = parts.next().unwrap_or("rm");
             let rest: Vec<&str> = parts.collect();
@@ -468,7 +548,12 @@ pub fn delete_item(item: &Item) -> Result<String> {
             }
         }
         DeleteKind::Ollama => {
-            let name = item.path.as_ref().and_then(|p| p.file_name()).and_then(|s| s.to_str()).unwrap_or(&item.name);
+            let name = item
+                .path
+                .as_ref()
+                .and_then(|p| p.file_name())
+                .and_then(|s| s.to_str())
+                .unwrap_or(&item.name);
             if run_cmd_ok("ollama", &["rm", name]) {
                 Ok(format!("ollama rm {}", name))
             } else {
@@ -489,51 +574,50 @@ pub fn delete_item(item: &Item) -> Result<String> {
             if cmd.trim().is_empty() {
                 anyhow::bail!("no manager command for {}", item.name);
             }
-            if !run_cmd_ok("sh", &["-c", &cmd]) {
+            if !crate::platform::shell(&cmd) {
                 anyhow::bail!("{} failed for {}", cmd, item.name);
             }
-            let after = dir_size(path);
+            // du walks the tree in native code and is several times faster than
+            // our own walk; the check only needs the size, not every file.
+            let after = du_kb(path);
             if before > 0 && after * 100 >= before * 99 {
-                anyhow::bail!("{} ran but {} kept its size (manager changed its cache path?)", cmd, item.name);
+                anyhow::bail!(
+                    "{} ran but {} kept its size (manager changed its cache path?)",
+                    cmd,
+                    item.name
+                );
             }
             // Managers leave skeleton dirs behind on purpose; do not touch them.
-            Ok(format!("{} · freed {}", cmd, human_size(before.saturating_sub(after))))
+            Ok(format!(
+                "{} · freed {}",
+                cmd,
+                human_size(before.saturating_sub(after))
+            ))
         }
     }
 }
 
-/// Send SIGTERM, give the process a few seconds, then SIGKILL. Never report
-/// success on a process that is still running.
+/// Stop a process: terminate, wait, then force it. Never report success on
+/// something that is still running.
 pub fn kill_process(pid: u32) -> Result<()> {
     if pid == std::process::id() {
         anyhow::bail!("refusing to stop this tool");
     }
-    // `kill -0` still says yes to a zombie, and a zombie holds no memory.
-    let alive = || {
-        let out = Command::new("ps").args(["-o", "state=", "-p", &pid.to_string()]).output();
-        match out {
-            Ok(o) => {
-                let s = String::from_utf8_lossy(&o.stdout);
-                let s = s.trim();
-                !s.is_empty() && !s.starts_with('Z')
-            }
-            Err(_) => false,
-        }
-    };
+    let alive = || crate::platform::process_alive(pid);
     if !alive() {
         anyhow::bail!("pid {} is already gone", pid);
     }
-    let _ = Command::new("kill").args(["-TERM", &pid.to_string()]).status();
+    let _ = crate::platform::signal(pid, false);
     for _ in 0..30 {
         if !alive() {
             return Ok(());
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    let _ = Command::new("kill").args(["-KILL", &pid.to_string()]).status();
+    let _ = crate::platform::signal(pid, true);
     std::thread::sleep(Duration::from_millis(300));
     if alive() {
-        anyhow::bail!("pid {} survived SIGKILL (owned by another user?)", pid);
+        anyhow::bail!("pid {} survived the kill (owned by another user?)", pid);
     }
     Ok(())
 }
@@ -628,7 +712,11 @@ mod tests {
     #[test]
     fn skeleton_dir_left_by_a_manager_is_not_removed() {
         let dir = temp_cache("pm-skeleton", 32 * 1024);
-        let item = pm_item(&dir, &format!("find '{}' -type f -delete", dir.display()), 32 * 1024);
+        let item = pm_item(
+            &dir,
+            &format!("find '{}' -type f -delete", dir.display()),
+            32 * 1024,
+        );
         delete_item(&item).unwrap();
         assert!(dir.exists(), "empty cache dir stays for the manager");
     }

@@ -1,11 +1,19 @@
-use crate::cleaners::{item, home_dir};
+use crate::cleaners::{home_dir, item};
 use crate::engine::{Category, DeleteKind, Item, Risk};
 use rayon::prelude::*;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use walkdir::WalkDir;
 
-const SKIP_DIRS: [&str; 7] = ["Library", ".Trash", ".git", "node_modules", ".cache", "target", ".venv"];
+const SKIP_DIRS: [&str; 7] = [
+    "Library",
+    ".Trash",
+    ".git",
+    "node_modules",
+    ".cache",
+    "target",
+    ".venv",
+];
 const BIG: u64 = 100 * 1024 * 1024;
 
 fn walk_root(root: &PathBuf) -> Vec<(PathBuf, u64)> {
@@ -14,7 +22,10 @@ fn walk_root(root: &PathBuf) -> Vec<(PathBuf, u64)> {
         .max_depth(7)
         .follow_links(false)
         .into_iter()
-        .filter_entry(|e| !e.file_type().is_dir() || !SKIP_DIRS.contains(&e.file_name().to_string_lossy().as_ref()))
+        .filter_entry(|e| {
+            !e.file_type().is_dir()
+                || !SKIP_DIRS.contains(&e.file_name().to_string_lossy().as_ref())
+        })
     {
         let Ok(e) = entry else { continue };
         if !e.file_type().is_file() {
@@ -46,7 +57,10 @@ pub fn large_files() -> Vec<Item> {
 
     let mut found: Vec<(PathBuf, u64)> = Vec::new();
     std::thread::scope(|s| {
-        let handles: Vec<_> = roots.into_iter().map(|root| s.spawn(move || walk_root(&root))).collect();
+        let handles: Vec<_> = roots
+            .into_iter()
+            .map(|root| s.spawn(move || walk_root(&root)))
+            .collect();
         for h in handles {
             if let Ok(v) = h.join() {
                 found.extend(v);
@@ -60,9 +74,25 @@ pub fn large_files() -> Vec<Item> {
         .into_iter()
         .take(100)
         .map(|(path, size)| {
-            let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
-            let parent = path.parent().map(|p| p.display().to_string()).unwrap_or_default();
-            item(Category::Files, &mut idx, &name, Some(path), size, DeleteKind::Trash, Risk::Medium, format!("large file | {}", parent))
+            let name = path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string();
+            let parent = path
+                .parent()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default();
+            item(
+                Category::Files,
+                &mut idx,
+                &name,
+                Some(path),
+                size,
+                DeleteKind::Trash,
+                Risk::Medium,
+                format!("large file | {}", parent),
+            )
         })
         .collect()
 }
@@ -85,7 +115,12 @@ pub fn duplicates() -> Vec<Item> {
             .map(|root| {
                 s.spawn(move || {
                     let mut local = Vec::new();
-                    for entry in WalkDir::new(&root).max_depth(6).follow_links(false).into_iter().flatten() {
+                    for entry in WalkDir::new(&root)
+                        .max_depth(6)
+                        .follow_links(false)
+                        .into_iter()
+                        .flatten()
+                    {
                         if !entry.file_type().is_file() {
                             continue;
                         }
@@ -134,9 +169,22 @@ pub fn duplicates() -> Vec<Item> {
     let mut out: Vec<Item> = pairs
         .into_iter()
         .map(|(dup, keeper)| {
-            let name = dup.file_name().unwrap_or_default().to_string_lossy().to_string();
+            let name = dup
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string();
             let size = crate::engine::file_size(&dup);
-            item(Category::Duplicates, &mut idx, &name, Some(dup), size, DeleteKind::Trash, Risk::Medium, format!("duplicate of {}", keeper.display()))
+            item(
+                Category::Duplicates,
+                &mut idx,
+                &name,
+                Some(dup),
+                size,
+                DeleteKind::Trash,
+                Risk::Medium,
+                format!("duplicate of {}", keeper.display()),
+            )
         })
         .collect();
     out.sort_by(|a, b| b.size.cmp(&a.size));
